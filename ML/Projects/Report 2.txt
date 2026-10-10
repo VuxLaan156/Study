@@ -1,0 +1,8 @@
+I have done applying LinearRegression to solve Price House Prediction problem.
+In data preprocessing i used:
+- Clean data by eliminate unnecessary features
+- Outlier remove
+- One-hot encodes categorical columns
+- feature engineering
+Although i don't have a dataset to test my model and data preprocessing but i did split the training set to test and train ealier in report 1 and i think it's quite good result for my first project.
+Now i will move on to learn about Python Flask Sever, UI, and how to deploy my ml model	to production AWS
