@@ -52,12 +52,13 @@ def one_hot_encode_categorical_columns(df):
         drop_first=True
     )
     return df
-def load_and_preprocessing_data(file_path):
-    df = pd.read_csv(r'filepath')
+def load_and_preprocess_data(file_path):
+    df = pd.read_csv(file_path)
     df = data_cleaning(df)
     df = data_features_engineer(df)
     df = outlier_remove(df)
     df = one_hot_encode_categorical_columns(df)
+    return df
 
 
 
