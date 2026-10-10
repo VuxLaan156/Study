@@ -1,0 +1,9 @@
+This is my first time building a model from scratch. 
+My LinearRegression model is not as optimal as scikitlearn model's but mine has quite good result when using train_split_test in a same dataset.
+Scikitlearn model
+R2_score: 0.7024
+MAE:	118,640.56
+My custom LinearRegression model
+R2_score: 0.6557
+MAE:  138,804.88
+RMSE: 226,310.14
