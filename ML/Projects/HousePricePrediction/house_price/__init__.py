@@ -1,2 +1,2 @@
 from .model import LinearRegression
-from .data_preprocessing import load_and_preprocess_data
+from .data_preprocessing import HousePricePreprocessor
