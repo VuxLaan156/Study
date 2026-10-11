@@ -7,7 +7,6 @@ form.addEventListener("submit", async (event) => {
     const formData = new FormData(form);
     const data = Object.fromEntries(formData.entries());
 
-    // Convert numeric fields from strings to numbers
     for (const key of Object.keys(data)) {
         if (key !== "city") {
             data[key] = Number(data[key]);
