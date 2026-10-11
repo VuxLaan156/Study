@@ -7,7 +7,8 @@ def data_cleaning(df):
             "waterfront", "view", "sqft_above",
             "sqft_basement", "country",
             "statezip", "street"
-        ]
+        ],
+        errors="ignore"
     )
     return df
 def data_features_engineer(df, common_cities):
