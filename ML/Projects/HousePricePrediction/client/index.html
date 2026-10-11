@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>House Price Prediction</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+
+<body>
+    <main>
+        <h1>House Price Prediction</h1>
+        <p>Enter house information to estimate its price.</p>
+
+        <form id="prediction-form">
+            <label>Bedrooms</label>
+            <input type="number" name="bedrooms" min="0" required>
+
+            <label>Bathrooms</label>
+            <input type="number" name="bathrooms" min="0" step="0.5" required>
+
+            <label>Living Area (sqft)</label>
+            <input type="number" name="sqft_living" min="1" required>
+
+            <label>Lot Area (sqft)</label>
+            <input type="number" name="sqft_lot" min="1" required>
+
+            <label>Floors</label>
+            <input type="number" name="floors" min="0.5" step="0.5" required>
+
+            <label>Condition (1–5)</label>
+            <input type="number" name="condition" min="1" max="5" required>
+
+            <label>Year Built</label>
+            <input type="number" name="yr_built" min="1800" max="2026" required>
+
+            <label>Year Renovated (optional)</label>
+            <input type="number" name="yr_renovated" min="0" max="2026" value="0">
+
+            <label>City</label>
+            <input type="text" name="city" required>
+
+            <button type="submit">Predict Price</button>
+        </form>
+
+        <h2 id="result"></h2>
+    </main>
+
+    <script src="/static/script.js"></script>
+</body>
+
+</html>

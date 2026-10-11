@@ -1,29 +1,33 @@
 
 from pathlib import Path
-
+from datetime import date
 import joblib
 import numpy as np
 import pandas as pd
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, render_template
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 MODEL_DIR = BASE_DIR / "saved_models"
 
+print("Model directory:", MODEL_DIR)
+print("Model exists:", (MODEL_DIR / "house_price_model.joblib").exists())
 
 model = joblib.load(MODEL_DIR / "house_price_model.joblib")
 preprocessor = joblib.load(MODEL_DIR / "preprocessor.joblib")
 
 
-app = Flask(__name__)
+app = Flask(
+    __name__,
+    template_folder="../client",
+    static_folder="../client",
+    static_url_path="/static"
+)
 
 
 @app.route("/")
 def home():
-    return jsonify({
-        "message": "House Price Prediction API",
-        "status": "running"
-    })
+    return render_template("index.html")
 
 
 @app.route("/predict", methods=["POST"])
@@ -34,14 +38,14 @@ def predict():
         return jsonify({
             "error": "Please send a JSON object."
         }), 400
-
+    data.setdefault("yr_renovated", 0)
+    data.setdefault("date", date.today().isoformat())
     required_fields = [
-        "date", "bedrooms", "bathrooms",
+        "bedrooms", "bathrooms",
         "sqft_living", "sqft_lot", "floors",
-        "waterfront", "view", "condition",
-        "sqft_above", "sqft_basement",
+        "condition",
         "yr_built", "yr_renovated",
-        "street", "city", "statezip", "country"
+        "city",
     ]
 
     missing = [
@@ -56,19 +60,14 @@ def predict():
         }), 400
 
     try:
-        # Convert JSON to DataFrame
         df = pd.DataFrame([data])
 
-        # Apply saved preprocessing
         X = preprocessor.transform(df)
 
-        # Make prediction
         prediction = model.predict(
             X.to_numpy(dtype=float)
         )
-
         price = float(prediction[0])
-
         if not np.isfinite(price):
             raise ValueError("Model returned an invalid prediction.")
 
