@@ -24,7 +24,6 @@ model = keras.Sequential([
     keras.layers.Dense(100, input_shape = (784, ), activation = 'relu'),
     keras.layers.Dense(10, activation = 'sigmoid')
 ])
-
 model.compile(
     optimizer = 'adam',
     loss = 'sparse_categorical_crossentropy',
