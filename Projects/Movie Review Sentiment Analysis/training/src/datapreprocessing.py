@@ -23,16 +23,9 @@ class IMDBDataset(Dataset):
 
 def get_dataset():
     dataset = load_dataset("stanfordnlp/imdb")
-
-    split = dataset["train"].train_test_split(
-        test_size=0.2,
-        seed=42,
-        stratify_by_column="label"
-    )
-
-    train_data = split["train"]
-    val_data = split["test"]
-    test_data = dataset["test"]
+    train_data = dataset["train"]
+    val_data = dataset["test"]
+    test_data = dataset["unsupervised"]
 
     return train_data, val_data, test_data
 def clean_text(text):
@@ -54,7 +47,6 @@ train_data, test_data, nolabel_data = get_dataset()
 train_data = train_data.to_pandas()
 test_data = test_data.to_pandas()
 nolabel_data = nolabel_data.to_pandas()
-nolabel_data = nolabel_data.drop(["label"], axis='columns')
 
 print(train_data.head())
 print(test_data.head())
@@ -164,7 +156,7 @@ X_test = torch.tensor(
 )
 
 y_test = torch.tensor(
-    train_data["label"].to_numpy(),
+    test_data["label"].to_numpy(),
     dtype=torch.float32
 )
 X_nolabel = torch.tensor(
@@ -194,6 +186,5 @@ nolabel_loader = DataLoader(
     batch_size=32,
     shuffle=True
 )
-
 
 
