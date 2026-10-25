@@ -7,9 +7,19 @@ import string
 import contractions
 from collections import Counter
 import torch
+from torch import nn
+from torch.utils.data import DataLoader, Dataset
+
 ##config
 MAX_LENGTH = 256
-
+class IMDBDataset(Dataset):
+    def __init__(self, X, y):
+        self.X = X
+        self.y = y        
+    def __len__(self):
+        return len(self.X)
+    def __getitem__(self, idx):
+        return self.X[idx], self.y[idx]
 
 def get_dataset():
     dataset = load_dataset("stanfordnlp/imdb")
@@ -148,3 +158,42 @@ y_train = torch.tensor(
     train_data["label"].to_numpy(),
     dtype=torch.float32
 )
+X_test = torch.tensor(
+    test_data["padded_ids"].tolist(),
+    dtype=torch.long
+)
+
+y_test = torch.tensor(
+    train_data["label"].to_numpy(),
+    dtype=torch.float32
+)
+X_nolabel = torch.tensor(
+    nolabel_data["padded_ids"].tolist(),
+    dtype=torch.long
+)
+
+y_nolabel = torch.tensor(
+    nolabel_data["label"].to_numpy(),
+    dtype=torch.float32
+)
+train_dataset = IMDBDataset(X_train, y_train)
+train_loader = DataLoader(
+    train_dataset,
+    batch_size=32,
+    shuffle=True
+)
+test_dataset = IMDBDataset(X_test, y_test)
+test_loader = DataLoader(
+    test_dataset,
+    batch_size=32,
+    shuffle=True
+)
+nolabel_dataset = IMDBDataset(X_nolabel, y_nolabel)
+nolabel_loader = DataLoader(
+    nolabel_dataset,
+    batch_size=32,
+    shuffle=True
+)
+
+
+
