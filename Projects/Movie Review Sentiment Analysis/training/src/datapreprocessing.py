@@ -11,7 +11,7 @@ from torch import nn
 from torch.utils.data import DataLoader, Dataset
 
 ##config
-MAX_LENGTH = 256
+MAX_LENGTH = 512
 class IMDBDataset(Dataset):
     def __init__(self, X, y):
         self.X = X
@@ -68,7 +68,6 @@ print(test_data["label"].value_counts())
 train_data["review_length"] = train_data["text"].apply(
     lambda text: len(text.split())
 )
-
 print(train_data["review_length"].describe())
 
 plt.hist(train_data["review_length"], bins=50)
