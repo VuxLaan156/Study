@@ -9,6 +9,7 @@ import time
 import torch
 from torch.utils.data import DataLoader
 import torch.nn as nn
+from tqdm.auto import tqdm
 from datapreprocessing import ByteBPETokenizer, TranslationCollator
 from model import Translator
 
@@ -20,8 +21,11 @@ def run_epoch(model, loader, device, optimizer=None, log_every=100):
     model.train(training)
     total_loss = total_tokens = steps = 0
     start = time.monotonic()
-    with torch.set_grad_enabled(training):
-        for steps, batch in enumerate(loader, 1):
+    with torch.set_grad_enabled(training), tqdm(
+        loader, desc='Training' if training else 'Validation',
+        unit='batch', dynamic_ncols=True,
+    ) as progress:
+        for steps, batch in enumerate(progress, 1):
             source = batch['input_ids'].to(device, non_blocking=True)
             target = batch['decoder_input_ids'].to(device, non_blocking=True)
             labels = batch['labels'].to(device, non_blocking=True)
@@ -43,9 +47,11 @@ def run_epoch(model, loader, device, optimizer=None, log_every=100):
                 optimizer.step()
             total_loss += loss_sum.detach().item()
             total_tokens += token_count.item()
-            if training and steps % log_every == 0:
-                print(f'  batch {steps}/{len(loader)} loss={total_loss / total_tokens:.4f} '
-                      f'tokens/s={total_tokens / max(time.monotonic() - start, 0.001):.0f}', flush=True)
+            if steps == 1 or steps % log_every == 0 or steps == len(loader):
+                progress.set_postfix(
+                    loss=f'{total_loss / total_tokens:.4f}',
+                    tokens_per_s=f'{total_tokens / max(time.monotonic() - start, 0.001):.0f}',
+                )
     if total_tokens == 0:
         raise ValueError('No target tokens available in this split')
     return {'loss': total_loss / total_tokens, 'tokens': total_tokens, 'steps': steps}
@@ -60,7 +66,7 @@ def build_parser():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-dir', type=Path, default=ROOT / 'processed_data')
     parser.add_argument('--output-dir', type=Path, default=ROOT / 'checkpoints')
-    parser.add_argument('--epochs', type=int, default=10, help='Total epochs including resumed epochs')
+    parser.add_argument('--epochs', type=int, default=15, help='Total epochs including resumed epochs')
     parser.add_argument('--batch-size', type=int, default=32)
     parser.add_argument('--learning-rate', type=float, default=3e-4)
     parser.add_argument('--weight-decay', type=float, default=0.01)
@@ -68,8 +74,10 @@ def build_parser():
     parser.add_argument('--device', default='auto', help='auto, cpu, cuda, cuda:0, or mps')
     parser.add_argument('--num-workers', type=int, default=0)
     parser.add_argument('--seed', type=int, default=42)
-    parser.add_argument('--log-every', type=int, default=100)
-    parser.add_argument('--train-samples', type=int, help='Use a seeded random subset for a short run')
+    parser.add_argument('--log-every', type=int, default=100,
+                        help='Update progress bar loss and throughput every N batches')
+    parser.add_argument('--train-samples', type=int, default=100_000,
+                        help='Number of seeded random training pairs (default: 100000)')
     parser.add_argument('--val-samples', type=int, help='Use a seeded random validation subset')
     parser.add_argument('--resume', type=Path, help='Resume an epoch-end checkpoint')
     return parser
@@ -90,8 +98,7 @@ def main(argv=None):
         if value is not None and value < 1:
             raise ValueError('Sample limits must be positive')
     if args.device == 'auto':
-        device = torch.device('cuda' if torch.cuda.is_available() else
-                              'mps' if torch.backends.mps.is_available() else 'cpu')
+        device = torch.device('cuda' if torch.cuda.is_available() else 'mps' if torch.backends.mps.is_available() else 'cpu')
     else:
         device = torch.device(args.device)
     random.seed(args.seed)

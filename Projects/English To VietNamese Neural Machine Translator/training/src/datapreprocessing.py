@@ -150,7 +150,7 @@ class TranslationCollator:
         return batch
 
 
-def preprocess(output_dir, vocab_size=512, max_length=None, length_cap=512, batch_size=1000):
+def preprocess(output_dir, vocab_size=8000, max_length=None, length_cap=512, batch_size=1000):
     from datasets import DatasetDict
     if length_cap < 2 or (max_length is not None and max_length < 2):
         raise ValueError('Sequence limits must be at least 2')
@@ -201,7 +201,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output-dir', type=Path,
                         default=Path(__file__).resolve().parent / 'processed_data')
-    parser.add_argument('--vocab-size', type=int, default=512)
+    parser.add_argument('--vocab-size', type=int, default=8000)
     parser.add_argument('--max-length', type=int)
     parser.add_argument('--length-cap', type=int, default=512)
     parser.add_argument('--batch-size', type=int, default=1000)

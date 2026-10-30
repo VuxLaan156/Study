@@ -12,8 +12,8 @@ class Translator(nn.Module):
         self.src_pos = nn.Embedding(512, dim_model)
         self.tgt_pos = nn.Embedding(512, dim_model)
         self.transformer = nn.Transformer(
-                    d_model=dim_model, nhead=4, num_encoder_layers=2,
-                    num_decoder_layers=2, dim_feedforward=512,
+                    d_model=dim_model, nhead=8, num_encoder_layers=4,
+                    num_decoder_layers=4, dim_feedforward=512,
                     dropout=0.1, batch_first=True
                 )
         self.output = nn.Linear(dim_model, tgt_vocab)
