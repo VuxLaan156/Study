@@ -4,4 +4,5 @@ Projects in this repo:
 - House Price Prediction
 - Handwritten digits classification
 - Plant disease
-- Movie Review Sentiment Analysis (on going)
+- Movie Review Sentiment Analysis
+- English to VietNamese Neural Machine Translator
