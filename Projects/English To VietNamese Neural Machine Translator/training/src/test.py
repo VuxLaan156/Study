@@ -96,6 +96,10 @@ def main(argv=None):
                 raise ValueError('Each custom pair needs nonempty English and Vietnamese strings')
         test_data = [encode_pair(pair, tokenizer) for pair in pairs]
         indices = list(range(min(args.samples, len(test_data))))
+        from datasets import load_from_disk
+        test_data = load_from_disk(str(args.data_dir / 'dataset'))['test']
+        indices = random.Random(args.seed).sample(
+        range(len(test_data)), min(args.samples, len(test_data)))
     else:
         from datasets import load_from_disk
         test_data = load_from_disk(str(args.data_dir / 'dataset'))['test']

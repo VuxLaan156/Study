@@ -1,0 +1,60 @@
+ENGLISH TO VIETNAMESE NEURAL MACHINE TRANSLATOR
+Model configuration and results report
+Updated: 2026-10-31
+
+1. MODEL CONFIGURATION
+Architecture: encoder-decoder Transformer (training/src/model.py).
+Model dimension: 128
+Encoder layers: 4; decoder layers: 4; attention heads: 8.
+Feed-forward dimension: 512; dropout: 0.1; activation: ReLU.
+Learned source and target positional embeddings: 512 positions each.
+Source vocabulary: 8,000; target vocabulary: 8,000.
+Shared byte-level BPE tokenizer; separate source and target embeddings.
+Embedding scale: sqrt(model dimension); output: linear vocabulary projection.
+Parameter count: 5,062,976
+Special token IDs: PAD=0, UNK=1, BOS=2, EOS=3.
+Causal decoder attention and source/target padding masks are applied.
+
+2. DATA AND PREPROCESSING
+Dataset: KietReal/Vietnamese-English-translation
+Text cleaning: HTML removal, whitespace normalization, Unicode NFC.
+Tokenizer trained on the cleaned training split only.
+Maximum retained sequence length: 169 tokens, including special tokens.
+Pairs exceeding the length limit on either side are dropped.
+Dynamic batch padding; padded target labels use -100 and are excluded from loss.
+
+Split          Original       Retained       Dropped for length
+train           6,355,063      6,283,404           71,659
+validation         75,000         74,126              874
+test               25,000         24,742              258
+
+3. TRAINING CONFIGURATION
+Training pairs used per epoch: 100,000 (seeded random subset).
+Validation: all 74,126 retained validation pairs (no subset limit).
+Batch size: 32; random seed: 42.
+Optimizer: AdamW; learning rate: 0.0003; weight decay: 0.01.
+AdamW betas: (0.9, 0.999); epsilon: 1e-08.
+Objective: token-averaged cross-entropy with teacher forcing, ignoring -100 labels.
+Gradient clipping: maximum global norm 1.0.
+Completed epochs: 40; total optimizer steps: 125,000.
+
+4. RESULTS
+Loss is cross-entropy in natural-log units, averaged over non-padding target tokens.
+Perplexity below is calculated as exp(loss), using the saved loss values.
+
+Checkpoint       Epoch    Train loss    Validation loss    Validation perplexity
+Best                39      2.800075           2.945596                  19.0220
+Last                40      2.786878           2.946568                  19.0405
+
+Initial validation loss: 4.840362.
+Reduction from initial to best validation loss: 39.15%.
+Best checkpoint selection: lowest validation loss.
+The final epoch has a slightly higher validation loss than the best epoch.
+
+5. SOURCES AND REPRODUCTION
+Training history: training/src/checkpoints/history.jsonl
+Best checkpoint: training/src/checkpoints/best.pt
+Final checkpoint: training/src/checkpoints/last.pt
+Preprocessing metadata: training/src/processed_data/preprocessing_report.json
+Architecture and training logic: training/src/model.py; training/src/train.py
+Tokenizer SHA-256: 43c346b18af2cc1f933967399fedf7192bdfad18d7f7728369e42e7180211f83
