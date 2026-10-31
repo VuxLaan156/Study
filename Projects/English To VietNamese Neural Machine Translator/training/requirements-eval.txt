@@ -1,0 +1,4 @@
+# Install alongside your existing PyTorch environment.
+tokenizers==0.23.3
+datasets==5.1.0
+sacrebleu==2.6.0

@@ -51,10 +51,59 @@ Reduction from initial to best validation loss: 39.15%.
 Best checkpoint selection: lowest validation loss.
 The final epoch has a slightly higher validation loss than the best epoch.
 
-5. SOURCES AND REPRODUCTION
+5. TRANSLATION QUALITY: chrF EVALUATION
+Evaluation date: 2026-10-31.
+Checkpoint: best.pt, epoch 39 (selected by validation loss, not chrF).
+Checkpoint SHA-256: 33d0d68071ba423bca885be30741372f49093b1da0f9a4c75c61b12757402015
+Metric: corpus chrF2, SacreBLEU 2.6.0, score range 0-100 (higher is better).
+Character n-grams: orders 1-6; word n-grams: disabled; beta: 2.
+Case-sensitive; whitespace excluded; effective-order scoring.
+Scores aggregate corpus n-gram statistics, rather than averaging sentence scores.
+Signature: nrefs:1|case:mixed|eff:yes|nc:6|nw:0|space:no|version:2.6.0
+Metric implementation: https://github.com/mjpost/sacrebleu
+
+Evaluation set                           Pairs       Corpus chrF2
+Custom examples (custom_test_data.json)       5            44.2083
+Held-out test split, random seed 42         100            32.5560
+
+The test result evaluates 100 of the 24,742 retained test pairs, sampled without
+replacement using random.Random(42). It is a subset result, not a full-test score.
+The five custom examples are a small demonstration, not a representative benchmark.
+Each prediction is compared against one decoded Vietnamese reference.
+Decoding: greedy autoregressive generation, maximum 256 new tokens; English EOS
+appended during preprocessing, target BOS initialization, stop at target EOS.
+Inference ran on CPU with four PyTorch threads, evaluation mode, and no gradients.
+All five custom predictions ended with EOS. One of the 100 held-out predictions
+reached the 256-token limit; its generated text remains included in the score.
+Full predictions, sampled row indices, settings, and EOS counts are saved in:
+  training/src/evaluation/custom_chrf.json
+  training/src/evaluation/test_chrf_100.json
+
+Custom examples demonstrate remaining errors: "Hello." is copied unchanged;
+"Thank you." and "I love you." use "anh" where the references use "ban" (bạn).
+Vietnamese pronoun choice and alternative valid phrasing can affect reference scores.
+chrF measures character overlap; these results do not establish semantic accuracy.
+
+Evaluation fixes and checks:
+- Fixed custom examples being overwritten by random test-split data.
+- Added explicit --test-split selection and --samples 0 for all available pairs.
+- Added UTF-8 console output for Vietnamese on Windows.
+- Four unit tests passed: identical Vietnamese text, empty prediction, invalid
+  alignment/empty corpus rejection, and agreement with SacreBLEU corpus scoring.
+
+6. SOURCES AND REPRODUCTION
 Training history: training/src/checkpoints/history.jsonl
 Best checkpoint: training/src/checkpoints/best.pt
 Final checkpoint: training/src/checkpoints/last.pt
 Preprocessing metadata: training/src/processed_data/preprocessing_report.json
 Architecture and training logic: training/src/model.py; training/src/train.py
 Tokenizer SHA-256: 43c346b18af2cc1f933967399fedf7192bdfad18d7f7728369e42e7180211f83
+
+Run from the project root in an environment with PyTorch installed:
+  python -m pip install -r training/requirements-eval.txt
+  python -m unittest discover -s training/src -p test_evaluation.py -v
+  python training/src/test.py --samples 0 --output training/src/evaluation/custom_chrf.json
+  python training/src/test.py --test-split --samples 100 --seed 42 --quiet --output training/src/evaluation/test_chrf_100.json
+
+Optional full-test evaluation (not run for this report):
+  python training/src/test.py --test-split --samples 0 --quiet --output training/src/evaluation/test_chrf_full.json
