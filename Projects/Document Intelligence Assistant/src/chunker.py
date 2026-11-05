@@ -23,12 +23,11 @@ def chunk_text(
     step_size = chunk_size - overlap
     chunks = []
     for i in range(0, len(text), step_size):
-        if i + chunk_size > len(text):
-            break
-        else:
-            chunk = text[i:i + chunk_size]
+        chunk = text[i:i + chunk_size]
         if chunk:
             chunks.append(chunk)
+        if i + chunk_size >= len(text):
+            break
     return chunks
 def create_chunks(
         document: dict,
