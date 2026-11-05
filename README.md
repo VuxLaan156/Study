@@ -6,3 +6,4 @@ Projects in this repo:
 - Plant disease
 - Movie Review Sentiment Analysis
 - English to VietNamese Neural Machine Translator
+- Document Intelligence Assistant (on going)
