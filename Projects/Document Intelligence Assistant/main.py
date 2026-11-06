@@ -1,11 +1,12 @@
-from src.chunker import chunk_text, create_chunks
-from src.document_loader import load_txt
 import os
 from src.document_loader import load_txt
 from src.chunker import create_chunks
 from src.embedder import Embedder
-from src.retriever import top_k_search
 from src.vector_store import FAISSVectorStore
+
+from src.llm import LLM
+from src.rag_pipeline import RAGPipeline
+
 def main():
     file_name = 'sample.txt'
     file_path = os.path.join(os.path.dirname(__file__), 'data', file_name)
@@ -26,8 +27,8 @@ def main():
 
     # TODO: Save index
     vector_store.save("vector_store")
-    # TODO: Reload index
-    vector_store.load("vector_store")
+    # TODO: Reload index    
+    vector_store = FAISSVectorStore.load("vector_store")
     query = "What is machine learning?"
 
     # TODO: Generate query embedding
@@ -40,5 +41,40 @@ def main():
         print(f"Content: {result['content']}")
         print(f"Source: {result['metadata'].get('source', 'Unknown')}")
         print("-" * 50)
+    
+    llm = LLM(model_name="qwen2.5:3b")
+
+    # Initialize RAG pipeline
+    rag = RAGPipeline(
+        embedder=embedder,
+        vector_store=vector_store,
+        llm=llm
+    )
+
+    # Interactive chatbot
+    print("RAG Chatbot Ready!")
+    print("Type 'exit' to quit.")
+
+    while True:
+        question = input("\nYou: ").strip()
+
+        if question.lower() in {"exit", "quit"}:
+            break
+
+        if not question:
+            continue
+
+        result = rag.ask(question, k=3)
+
+        print(f"\nAssistant: {result['answer']}")
+
+        print("\nRetrieved sources:")
+        for source in result["sources"]:
+            print(
+                f"[{source['source_id']}] "
+                f"{source['source']} "
+                f"(score: {source['score']:.4f})"
+            )
+
 if __name__ == "__main__":
     main()
