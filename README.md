@@ -9,4 +9,4 @@ CPA: 3.43/4.0 - 67 credits. My goal of this semester is GPA 3.8+ and have my fir
 - [Movie Review Sentiment Analysis](https://github.com/VuxLaan156/Study/tree/main/Projects/Movie%20Review%20Sentiment%20Analysis)
 - [English-to-Vietnamese Neural Machine Translator](https://github.com/VuxLaan156/Study/tree/main/Projects/English%20To%20VietNamese%20Neural%20Machine%20Translator)
 - Document Intelligence Assistant (on going)
-- [AI Resume Builder](https://github.com/VuxLaan156/AI-resume-builder/tree/feature/candidate-jd-matching)
+- [AI Resume Builder](https://github.com/VuxLaan156/AI-resume-builder/tree/main)
