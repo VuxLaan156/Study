@@ -16,11 +16,23 @@ from model import Translator
 
 ROOT = Path(__file__).resolve().parent
 
-def run_epoch(model, loader, device, optimizer=None, log_every=100):
+
+def run_epoch(
+    model,
+    loader,
+    device,
+    optimizer=None,
+    log_every=100,
+    amp_dtype=None,
+    global_step=0,
+    warmup_steps=0,
+    base_lr=3e-4,
+):
     training = optimizer is not None
     model.train(training)
     total_loss = total_tokens = steps = 0
     start = time.monotonic()
+    use_amp = amp_dtype is not None and device.type == 'cuda'
     with torch.set_grad_enabled(training), tqdm(
         loader, desc='Training' if training else 'Validation',
         unit='batch', dynamic_ncols=True,
@@ -32,11 +44,17 @@ def run_epoch(model, loader, device, optimizer=None, log_every=100):
             if source.size(1) > model.src_pos.num_embeddings or target.size(1) > model.tgt_pos.num_embeddings:
                 raise ValueError('Batch length exceeds model positional capacity')
             if training:
+                global_step += 1
+                if warmup_steps > 0 and global_step <= warmup_steps:
+                    lr_now = base_lr * (global_step / warmup_steps)
+                    for group in optimizer.param_groups:
+                        group['lr'] = lr_now
                 optimizer.zero_grad(set_to_none=True)
-            logits = model(source, target)
+            with torch.amp.autocast(device_type='cuda', dtype=amp_dtype, enabled=use_amp):
+                logits = model(source, target)
             token_count = (labels != -100).sum()
             loss_sum = nn.functional.cross_entropy(
-                logits.reshape(-1, logits.size(-1)), labels.reshape(-1),
+                logits.float().reshape(-1, logits.size(-1)), labels.reshape(-1),
                 ignore_index=-100, reduction='sum')
             loss = loss_sum / token_count
             if not torch.isfinite(loss):
@@ -48,19 +66,28 @@ def run_epoch(model, loader, device, optimizer=None, log_every=100):
             total_loss += loss_sum.detach().item()
             total_tokens += token_count.item()
             if steps == 1 or steps % log_every == 0 or steps == len(loader):
-                progress.set_postfix(
-                    loss=f'{total_loss / total_tokens:.4f}',
-                    tokens_per_s=f'{total_tokens / max(time.monotonic() - start, 0.001):.0f}',
-                )
+                postfix = {
+                    'loss': f'{total_loss / total_tokens:.4f}',
+                    'tokens_per_s': f'{total_tokens / max(time.monotonic() - start, 0.001):.0f}',
+                }
+                if training:
+                    postfix['lr'] = f"{optimizer.param_groups[0]['lr']:.2e}"
+                progress.set_postfix(**postfix)
     if total_tokens == 0:
         raise ValueError('No target tokens available in this split')
-    return {'loss': total_loss / total_tokens, 'tokens': total_tokens, 'steps': steps}
+    return {
+        'loss': total_loss / total_tokens,
+        'tokens': total_tokens,
+        'steps': steps,
+        'global_step': global_step,
+    }
 
 
 def save_checkpoint(path, checkpoint):
     temporary = path.with_suffix('.tmp')
     torch.save(checkpoint, temporary)
     temporary.replace(path)
+
 
 def build_parser():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -79,7 +106,22 @@ def build_parser():
     parser.add_argument('--train-samples', type=int, default=100_000,
                         help='Number of seeded random training pairs (default: 100000)')
     parser.add_argument('--val-samples', type=int, help='Use a seeded random validation subset')
+    parser.add_argument('--warm-start', type=Path, help='Initialize weights and counters for a new dataset or batch size')
     parser.add_argument('--resume', type=Path, help='Resume an epoch-end checkpoint')
+    parser.add_argument('--amp', choices=('none', 'bf16'), default='none',
+                        help='Mixed precision mode on CUDA (default: none)')
+    parser.add_argument('--warmup-steps', type=int, default=0,
+                        help='Linear LR warmup steps at start of training')
+    parser.add_argument('--lr-plateau-patience', type=int, default=0,
+                        help='ReduceLROnPlateau patience in epochs (0 disables scheduler)')
+    parser.add_argument('--lr-plateau-factor', type=float, default=0.5)
+    parser.add_argument('--min-lr', type=float, default=3e-5)
+    parser.add_argument('--early-stopping-patience', type=int, default=0,
+                        help='Stop if val_loss does not improve by min-delta for N epochs (0 disables)')
+    parser.add_argument('--overfit-patience', type=int, default=0,
+                        help='Stop if val_loss rises while train_loss drops for N consecutive epochs (0 disables)')
+    parser.add_argument('--min-delta', type=float, default=5e-4,
+                        help='Minimum val_loss improvement to reset early stopping')
     return parser
 
 
@@ -88,8 +130,8 @@ def main(argv=None):
     for name in ('epochs', 'batch_size', 'dim_model', 'log_every'):
         if getattr(args, name) < 1:
             raise ValueError(f'{name} must be positive')
-    if args.dim_model % 4 or args.num_workers < 0:
-        raise ValueError('dim_model must be divisible by 4; num_workers must be nonnegative')
+    if args.dim_model % 4 or args.num_workers < 0 or args.warmup_steps < 0:
+        raise ValueError('Invalid dim_model, num_workers, or warmup_steps')
     if not math.isfinite(args.learning_rate) or args.learning_rate <= 0:
         raise ValueError('learning_rate must be positive and finite')
     if not math.isfinite(args.weight_decay) or args.weight_decay < 0:
@@ -101,6 +143,14 @@ def main(argv=None):
         device = torch.device('cuda' if torch.cuda.is_available() else 'mps' if torch.backends.mps.is_available() else 'cpu')
     else:
         device = torch.device(args.device)
+
+    amp_dtype = None
+    if args.amp == 'bf16':
+        if device.type == 'cuda' and torch.cuda.is_bf16_supported():
+            amp_dtype = torch.bfloat16
+        else:
+            print('bf16 requested but not supported on this device; falling back to fp32.', flush=True)
+
     random.seed(args.seed)
     torch.manual_seed(args.seed)
     if torch.cuda.is_available():
@@ -134,15 +184,43 @@ def main(argv=None):
             raise ValueError('Preprocessing maximum length exceeds model positional capacity')
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate,
                                  weight_decay=args.weight_decay)
+    scheduler = None
+    if args.lr_plateau_patience > 0:
+        scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+            optimizer,
+            mode='min',
+            factor=args.lr_plateau_factor,
+            patience=args.lr_plateau_patience,
+            threshold=args.min_delta,
+            threshold_mode='abs',
+            min_lr=args.min_lr,
+        )
+
     generator = torch.Generator().manual_seed(args.seed)
     collator = TranslationCollator(pad_id=tokenizer.pad_id)
     common = {'batch_size': args.batch_size, 'collate_fn': collator,
               'num_workers': args.num_workers, 'pin_memory': device.type == 'cuda'}
+    if args.num_workers > 0:
+        common['persistent_workers'] = True
     train_loader = DataLoader(subsets[0], shuffle=True, generator=generator, **common)
     val_loader = DataLoader(subsets[1], shuffle=False, **common)
+
     start_epoch, global_step, best_loss = 0, 0, float('inf')
+    no_improve_epochs, overfit_epochs = 0, 0
+    prev_train_loss, prev_val_loss = None, None
+    stop_reason = None
     run_settings = {'batch_size': args.batch_size, 'seed': args.seed,
                     'train_samples': args.train_samples, 'val_samples': args.val_samples}
+
+    if args.warm_start:
+        if args.resume:
+            raise ValueError('Choose either --resume or --warm-start')
+        initial = torch.load(args.warm_start, map_location='cpu', weights_only=True)
+        if initial['model_config'] != config or initial['tokenizer_sha256'] != tokenizer_hash:
+            raise ValueError('Warm start needs the same model and tokenizer')
+        model.load_state_dict(initial['model_state_dict'])
+        start_epoch, global_step = initial['epoch'], initial['global_step']
+        print(f'Loaded weights at epoch {start_epoch}. Starting a new optimizer.', flush=True)
     if args.resume:
         checkpoint = torch.load(args.resume, map_location='cpu', weights_only=True)
         if checkpoint['model_config'] != config or checkpoint['tokenizer_sha256'] != tokenizer_hash:
@@ -151,47 +229,128 @@ def main(argv=None):
             raise ValueError('Resume requires the same dataset, seed, batch size and sample limits')
         model.load_state_dict(checkpoint['model_state_dict'])
         optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
+        if scheduler is not None and checkpoint.get('scheduler_state_dict') is not None:
+            scheduler.load_state_dict(checkpoint['scheduler_state_dict'])
         start_epoch = checkpoint['epoch']
         global_step = checkpoint['global_step']
         best_loss = checkpoint['best_val_loss']
+        no_improve_epochs = checkpoint.get('no_improve_epochs', 0)
+        overfit_epochs = checkpoint.get('overfit_epochs', 0)
+        prev_train_loss = checkpoint.get('prev_train_loss')
+        prev_val_loss = checkpoint.get('prev_val_loss')
+        stop_reason = checkpoint.get('stop_reason')
         torch.set_rng_state(checkpoint['torch_rng_state'])
         generator.set_state(checkpoint['loader_rng_state'])
         if device.type == 'cuda' and checkpoint.get('cuda_rng_state') is not None:
             torch.cuda.set_rng_state_all(checkpoint['cuda_rng_state'])
-        print('Resumed optimizer settings from checkpoint (including learning rate).')
-    if start_epoch >= args.epochs:
-        print(f'Already completed {start_epoch} epochs; increase --epochs to continue.')
+        print('Resumed optimizer settings from checkpoint (including learning rate).', flush=True)
+
+    if stop_reason:
+        print(f'Training already stopped early at epoch {start_epoch}: {stop_reason}', flush=True)
         return
+    if start_epoch >= args.epochs:
+        print(f'Already completed {start_epoch} epochs; increase --epochs to continue.', flush=True)
+        return
+
     args.output_dir.mkdir(parents=True, exist_ok=True)
     if not args.resume and any(args.output_dir.iterdir()):
         raise ValueError('Choose an empty output directory or use --resume')
     tokenizer.save(args.output_dir / 'tokenizer.json')
-    print(f'Device: {device}; train pairs: {len(subsets[0]):,}; validation pairs: {len(subsets[1]):,}', flush=True)
+    print(
+        f'Device: {device} (amp={amp_dtype or "fp32"}); train pairs: {len(subsets[0]):,}; '
+        f'validation pairs: {len(subsets[1]):,}; batch: {args.batch_size}',
+        flush=True,
+    )
     print(f'Vocabulary: {len(tokenizer.vocab)}; parameters: {sum(p.numel() for p in model.parameters()):,}', flush=True)
+
     for epoch in range(start_epoch + 1, args.epochs + 1):
         print(f'Epoch {epoch}/{args.epochs}', flush=True)
-        train_metrics = run_epoch(model, train_loader, device, optimizer, args.log_every)
-        val_metrics = run_epoch(model, val_loader, device)
-        global_step += train_metrics['steps']
-        improved = val_metrics['loss'] < best_loss
-        best_loss = min(best_loss, val_metrics['loss'])
-        metrics = {'epoch': epoch, 'global_step': global_step,
-                   'train_loss': train_metrics['loss'], 'val_loss': val_metrics['loss']}
+        train_metrics = run_epoch(
+            model, train_loader, device, optimizer, args.log_every,
+            amp_dtype=amp_dtype, global_step=global_step,
+            warmup_steps=args.warmup_steps, base_lr=args.learning_rate,
+        )
+        global_step = train_metrics['global_step']
+        val_metrics = run_epoch(model, val_loader, device, amp_dtype=amp_dtype)
+
+        train_loss = train_metrics['loss']
+        val_loss = val_metrics['loss']
+        improved_strict = val_loss < best_loss
+        improved_delta = val_loss < (best_loss - args.min_delta)
+        if improved_strict:
+            best_loss = val_loss
+        if improved_delta:
+            no_improve_epochs = 0
+        else:
+            no_improve_epochs += 1
+
+        if prev_val_loss is not None and prev_train_loss is not None:
+            if val_loss > prev_val_loss and train_loss < prev_train_loss:
+                overfit_epochs += 1
+            else:
+                overfit_epochs = 0
+        prev_train_loss, prev_val_loss = train_loss, val_loss
+
+        lr_current = optimizer.param_groups[0]['lr']
+        if scheduler is not None and global_step >= args.warmup_steps:
+            scheduler.step(val_loss)
+
+        stop_reason = None
+        if args.overfit_patience > 0 and overfit_epochs >= args.overfit_patience:
+            stop_reason = (
+                f'overfitting detected: val_loss rose while train_loss dropped '
+                f'for {overfit_epochs} consecutive epochs'
+            )
+        elif args.early_stopping_patience > 0 and no_improve_epochs >= args.early_stopping_patience:
+            stop_reason = (
+                f'val_loss plateaued: no improvement >= {args.min_delta} '
+                f'for {no_improve_epochs} consecutive epochs'
+            )
+
+        metrics = {
+            'epoch': epoch,
+            'global_step': global_step,
+            'train_loss': train_loss,
+            'val_loss': val_loss,
+            'lr': lr_current,
+            'no_improve_epochs': no_improve_epochs,
+            'overfit_epochs': overfit_epochs,
+            'stop_reason': stop_reason,
+        }
         print(json.dumps(metrics), flush=True)
-        checkpoint = {'epoch': epoch, 'global_step': global_step, 'best_val_loss': best_loss,
-                      'model_state_dict': model.state_dict(),
-                      'optimizer_state_dict': optimizer.state_dict(), 'model_config': config,
-                      'tokenizer_sha256': tokenizer_hash, 'data_identity': data_identity,
-                      'run_settings': run_settings, 'metrics': metrics,
-                      'torch_rng_state': torch.get_rng_state(),
-                      'loader_rng_state': generator.get_state(),
-                      'cuda_rng_state': torch.cuda.get_rng_state_all() if device.type == 'cuda' else None}
+
+        checkpoint = {
+            'epoch': epoch,
+            'global_step': global_step,
+            'best_val_loss': best_loss,
+            'model_state_dict': model.state_dict(),
+            'optimizer_state_dict': optimizer.state_dict(),
+            'scheduler_state_dict': scheduler.state_dict() if scheduler is not None else None,
+            'model_config': config,
+            'tokenizer_sha256': tokenizer_hash,
+            'data_identity': data_identity,
+            'run_settings': run_settings,
+            'metrics': metrics,
+            'no_improve_epochs': no_improve_epochs,
+            'overfit_epochs': overfit_epochs,
+            'prev_train_loss': prev_train_loss,
+            'prev_val_loss': prev_val_loss,
+            'stop_reason': stop_reason,
+            'torch_rng_state': torch.get_rng_state(),
+            'loader_rng_state': generator.get_state(),
+            'cuda_rng_state': torch.cuda.get_rng_state_all() if device.type == 'cuda' else None,
+        }
         save_checkpoint(args.output_dir / 'last.pt', checkpoint)
-        if improved:
+        if improved_strict:
             save_checkpoint(args.output_dir / 'best.pt', checkpoint)
         with (args.output_dir / 'history.jsonl').open('a', encoding='utf-8') as handle:
             handle.write(json.dumps(metrics) + '\n')
-    print(f'Checkpoints saved to {args.output_dir.resolve()}')
+
+        if stop_reason:
+            print(f'Early stopping at epoch {epoch}: {stop_reason}', flush=True)
+            break
+
+    print(f'Checkpoints saved to {args.output_dir.resolve()}', flush=True)
 
 
 if __name__ == '__main__':
