@@ -3,3 +3,4 @@ runs/
 __pycache__/
 .ipynb_checkpoints/
 *.zip
+!training/src/checkpoints/best.pt

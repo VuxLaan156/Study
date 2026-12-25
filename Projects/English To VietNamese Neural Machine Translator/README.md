@@ -69,7 +69,7 @@ This comparison uses 500 in-domain pairs, including legal and technical text. Th
 
 [Two-stage notebook](colab/Translator_1M.ipynb) · [Original 500K run](colab/Translator_500k.ipynb) · [Resume to epoch 20](colab/Translator_500k_ep20.ipynb)
 
-The two-stage notebook reconstructs the training workflow from the saved trainer and run history. Use the original 500K and 1M ZIPs in Google Drive. The older notebooks verify the original 500K archive hash. Data archives, model weights and Google Drive files are excluded from Git.
+The two-stage notebook reconstructs the training workflow from the saved trainer and run history. Use the original 500K and 1M ZIPs in Google Drive. The older notebooks verify the original 500K archive hash. The epoch-60 best.pt and its tokenizer are tracked with Git LFS. Training archives, last.pt and Drive files stay local.
 
 For a new run without the archives, install PyTorch and the dependencies below. Run these commands from the project directory. Preprocessing downloads the source corpus. Seeded subsets of a regenerated dataset may differ from the archived splits.
 
@@ -84,7 +84,7 @@ Use an empty directory for each new stage. Warm start transfers weights and coun
 
 ## Evaluation
 
-Place the epoch-60 best.pt in training/src/checkpoints with its matching tokenizer.json. Keep the processed dataset and tokenizer in training/src/processed_data. Run each decoder before its scorer. The pretrained comparison downloads Helsinki-NLP/opus-mt-en-vi.
+Fetch the bundled checkpoint and tokenizer as shown below. Keep the processed dataset and tokenizer in training/src/processed_data. Run each decoder before its scorer. The pretrained comparison downloads Helsinki-NLP/opus-mt-en-vi.
 
 ```bash
 python -m unittest discover -s training/src -p test_evaluation.py -v
@@ -101,7 +101,16 @@ Generated outputs stay in training/benchmarks/evaluation. Published summaries ar
 
 ### Run Backend API (FastAPI)
 
-Place your target checkpoint (`best.pt`) and matching `tokenizer.json` in `training/src/checkpoints/`, then run:
+Install Git LFS and Python 3.11+ before starting. From the repository root, fetch just the inference files for this project. The API loads the epoch-60 checkpoint (60.9 MB, BLEU 31.95 on 24,742 test pairs). No training data is needed for inference.
+
+```powershell
+git lfs install
+git lfs pull --include="Projects/English To VietNamese Neural Machine Translator/training/src/checkpoints/*"
+cd "Projects/English To VietNamese Neural Machine Translator"
+python -m pip install torch tokenizers fastapi uvicorn
+```
+
+From the project directory, start the API:
 
 ```powershell
 cd backend
